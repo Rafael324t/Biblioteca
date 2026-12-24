@@ -1,0 +1,15 @@
+{# =====================================================================
+   app/templates/auth/recuperar.html
+   Formulario donde el usuario pide el enlace para recuperar su contraseña.
+   ===================================================================== #}
+{% extends "base.html" %}
+{% block titulo %}Recuperar contraseña{% endblock %}
+{% block contenido %}
+<form method="post" class="form-cuenta">
+  <h1>Recuperar contraseña</h1>
+  <p>Escribe tu correo y te enviaremos un enlace para crear una nueva contraseña.</p>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Correo electrónico <input type="email" name="email" required autofocus></label>
+  <button>Enviar enlace</button>
+</form>
+{% endblock %}

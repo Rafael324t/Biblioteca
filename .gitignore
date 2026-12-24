@@ -1,0 +1,22 @@
+# Archivo con contraseñas y llaves: NUNCA debe subirse
+.env
+
+# Entorno virtual (cada quien lo crea con python -m venv .venv)
+.venv/
+venv/
+
+# Archivos que Python genera solo al ejecutar
+__pycache__/
+*.pyc
+
+# Bases de datos de prueba locales
+*.db
+# Imágenes que suben los usuarios (no se suben a Git)
+app/static/uploads/*
+!app/static/uploads/LEEME.txt
+
+# Archivo que se sube a PythonAnywhere
+estante_para_subir.zip
+
+# Copia vieja duplicada del primer borrador (no se sube)
+/biblioteca/

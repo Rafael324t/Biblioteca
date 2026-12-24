@@ -1,0 +1,15 @@
+{# =====================================================================
+   app/templates/auth/restablecer.html
+   Formulario para escribir la nueva contraseña (se llega desde el enlace del correo).
+   ===================================================================== #}
+{% extends "base.html" %}
+{% block titulo %}Nueva contraseña{% endblock %}
+{% block contenido %}
+<form method="post" class="form-cuenta">
+  <h1>Nueva contraseña</h1>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Nueva contraseña <input type="password" name="password" minlength="8" required autofocus></label>
+  <label>Confirmar contraseña <input type="password" name="confirmar" minlength="8" required></label>
+  <button>Guardar contraseña</button>
+</form>
+{% endblock %}

@@ -1,0 +1,31 @@
+{# =====================================================================
+   app/templates/usuarios.html
+   Resultados de la búsqueda de usuarios (por nombre de usuario o nombre visible).
+   ===================================================================== #}
+{% extends "base.html" %}
+{% from "_macros.html" import avatar %}
+{% block titulo %}Buscar usuarios{% endblock %}
+{% block contenido %}
+<form class="buscar-usuarios" action="{{ url_for('main.buscar_usuarios') }}">
+  <input type="search" name="q" value="{{ q }}" placeholder="Busca por nombre o @usuario" autofocus>
+  <button>Buscar</button>
+</form>
+
+{% if q %}
+  <h2>Usuarios que coinciden con “{{ q }}”</h2>
+  {% for u in usuarios %}
+  <a class="fila-usuario" href="{{ url_for('main.perfil', nombre=u.nombre) }}">
+    {{ avatar(u, 'lg') }}
+    <div>
+      <strong>{{ u.nombre_publico }}</strong> <span class="usuario">@{{ u.nombre }}</span>
+      {% if u.bio %}<p>{{ u.bio }}</p>{% endif %}
+      <small>{{ totales.get(u.id, 0) }} obras completadas</small>
+    </div>
+  </a>
+  {% else %}
+  <p class="vacio">No encontramos usuarios con ese nombre.</p>
+  {% endfor %}
+{% else %}
+  <p class="vacio">Escribe un nombre para encontrar a otras personas.</p>
+{% endif %}
+{% endblock %}

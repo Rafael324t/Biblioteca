@@ -1,0 +1,54 @@
+{# =====================================================================
+   app/templates/base.html
+   Plantilla base: barra superior con buscador, mensajes y pie de página. Todas las demás páginas la extienden con {% extends "base.html" %} y llenan el bloque "contenido".
+   ===================================================================== #}
+{% from "_macros.html" import avatar %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Estante{% endblock %} · Estante</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  {% block cabeza %}{% endblock %}{# espacio para que cada página agregue CSS o JS extra #}
+</head>
+<body>
+<header class="barra">
+  <a class="logo" href="{{ url_for('main.inicio') }}">Estante</a>
+  <form class="busqueda" action="{{ url_for('main.buscar') }}">
+    <select name="tipo" aria-label="Tipo">
+      {% for t in TIPOS %}<option value="{{ t }}" {% if (tipo|default('libro')) == t %}selected{% endif %}>{{ NOMBRE_TIPO[t] }}</option>{% endfor %}
+    </select>
+    <input type="search" name="q" placeholder="Busca un título, p. ej. Dune" value="{{ q|default('') }}" aria-label="Texto a buscar">
+    <button>Buscar</button>
+  </form>
+  <nav>
+    {% if current_user.is_authenticated %}
+      <a class="mi-perfil" href="{{ url_for('main.perfil', nombre=current_user.nombre) }}">{{ avatar(current_user, 'xs') }} Mi perfil</a>
+      <form method="post" action="{{ url_for('auth.logout') }}" class="en-linea">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="enlace">Salir</button>
+      </form>
+    {% else %}
+      <a href="{{ url_for('auth.login') }}">Entrar</a>
+      <a class="boton" href="{{ url_for('auth.registro') }}">Crear cuenta</a>
+    {% endif %}
+  </nav>
+</header>
+<main class="contenedor">
+  {% with mensajes = get_flashed_messages(with_categories=true) %}
+    {% for cat, msg in mensajes %}<div class="aviso {{ cat }}">{{ msg }}</div>{% endfor %}
+  {% endwith %}
+  {% block contenido %}{% endblock %}
+</main>
+<footer class="pie">
+  {# Atribución que exigen los términos de TMDB: su logo (menos llamativo que el nuestro)
+     y este aviso textual. No lo quites si la app es pública. #}
+  <a href="https://www.themoviedb.org/" target="_blank" rel="noopener" class="logo-tmdb">
+    <img src="https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg" alt="TMDB" height="12">
+  </a>
+  <p>This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</p>
+  <p>Datos de libros, cómics y mangas: Google Books, Open Library, MyAnimeList (Jikan) y Kitsu.</p>
+</footer>
+</body>
+</html>

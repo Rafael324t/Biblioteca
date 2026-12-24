@@ -1,0 +1,171 @@
+{# =====================================================================
+   app/templates/editar_perfil.html
+   Formulario para personalizar el perfil: nombre visible, bio, foto y banner.
+   Al elegir una imagen se abre un recortador (Cropper.js) para encuadrarla;
+   lo que se sube al servidor ya es la imagen recortada.
+   enctype="multipart/form-data" es obligatorio para poder subir archivos.
+   ===================================================================== #}
+{% extends "base.html" %}
+{% from "_macros.html" import avatar %}
+{% block titulo %}Editar perfil{% endblock %}
+
+{% block cabeza %}
+  {# Cropper.js desde un CDN. "integrity" es la huella del archivo: si alguien lo
+     modificara en el CDN, el navegador se niega a cargarlo. #}
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cropperjs@1.6.2/dist/cropper.min.css"
+        integrity="sha384-6LFfkTKLRlzFtgx8xsWyBdKGpcMMQTkv+dB7rAbugeJAu1Ym2q1Aji1cjHBG12Xh" crossorigin="anonymous">
+  <script src="https://cdn.jsdelivr.net/npm/cropperjs@1.6.2/dist/cropper.min.js"
+          integrity="sha384-jrOgQzBlDeUNdmQn3rUt/PZD+pdcRBdWd/HWRqRo+n2OR2QtGyjSaJC0GiCeH+ir" crossorigin="anonymous" defer></script>
+{% endblock %}
+
+{% block contenido %}
+<form method="post" enctype="multipart/form-data" class="form-perfil">
+  <h1>Editar perfil</h1>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  <fieldset>
+    <legend>Banner</legend>
+    {% if current_user.banner %}
+      <img id="vista-banner" class="banner" src="{{ url_for('static', filename='uploads/' ~ current_user.banner) }}" alt="Banner actual">
+    {% else %}
+      <img id="vista-banner" class="banner" hidden alt="Vista previa del banner"><div class="banner banner-vacio"></div>
+    {% endif %}
+    {# data-aspecto: proporción del recorte (3 = 3:1). data-ancho/alto: tamaño final en píxeles #}
+    <input type="file" name="banner" accept="image/jpeg,image/png,image/webp,image/gif"
+           data-vista="vista-banner" data-aspecto="3" data-ancho="1500" data-alto="500" data-titulo="Recorta tu banner">
+    <small>Después de elegirla podrás moverla y hacer zoom para encuadrarla.</small>
+    {% if current_user.banner %}<label class="check"><input type="checkbox" name="quitar_banner" value="1"> Quitar banner</label>{% endif %}
+  </fieldset>
+
+  <fieldset>
+    <legend>Foto de perfil</legend>
+    <div class="fila-foto">
+      {% if current_user.foto %}
+        <img id="vista-foto" class="avatar xl" src="{{ url_for('static', filename='uploads/' ~ current_user.foto) }}" alt="Foto actual">
+      {% else %}
+        <img id="vista-foto" class="avatar xl" hidden alt="Vista previa de la foto">{{ avatar(current_user, 'xl') }}
+      {% endif %}
+      <div>
+        <input type="file" name="foto" accept="image/jpeg,image/png,image/webp,image/gif"
+               data-vista="vista-foto" data-aspecto="1" data-ancho="400" data-alto="400" data-redondo="1" data-titulo="Recorta tu foto de perfil">
+        <small>Después de elegirla podrás moverla y hacer zoom para encuadrarla.</small>
+        {% if current_user.foto %}<label class="check"><input type="checkbox" name="quitar_foto" value="1"> Quitar foto</label>{% endif %}
+      </div>
+    </div>
+  </fieldset>
+
+  <label>Nombre para mostrar
+    <input name="nombre_mostrar" maxlength="80" value="{{ current_user.nombre_mostrar or '' }}" placeholder="{{ current_user.nombre }}">
+  </label>
+  <label>Bio
+    <textarea name="bio" rows="3" maxlength="300" placeholder="Cuéntale a la gente qué te gusta leer y ver">{{ current_user.bio or '' }}</textarea>
+  </label>
+
+  <div class="acciones">
+    <button>Guardar cambios</button>
+    <a href="{{ url_for('main.perfil', nombre=current_user.nombre) }}">Cancelar</a>
+  </div>
+</form>
+
+{# ---------- Ventana del recortador (oculta hasta que se elige una imagen) ---------- #}
+<div id="recortador" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="recortador-titulo">
+  <div class="modal-caja">
+    <h2 id="recortador-titulo">Recorta tu imagen</h2>
+    <div class="zona-recorte"><img id="recortador-img" alt="Imagen a recortar"></div>
+    <div class="controles-recorte">
+      <button type="button" class="secundario" data-accion="zoom-menos" title="Alejar">−</button>
+      <button type="button" class="secundario" data-accion="zoom-mas" title="Acercar">+</button>
+      <button type="button" class="secundario" data-accion="girar" title="Girar 90°">⟳</button>
+      <span class="espacio"></span>
+      <button type="button" class="enlace" data-accion="cancelar">Cancelar</button>
+      <button type="button" data-accion="aplicar">Aplicar recorte</button>
+    </div>
+    <small>Arrastra la imagen para moverla y usa la rueda del ratón (o pellizca en el celular) para hacer zoom.</small>
+  </div>
+</div>
+
+<script>
+(function () {
+  var modal = document.getElementById('recortador');
+  var imgRecorte = document.getElementById('recortador-img');
+  var cropper = null;      // instancia de Cropper.js abierta
+  var inputActual = null;  // input de archivo (foto o banner) que se está recortando
+
+  function cerrar() {
+    if (cropper) { cropper.destroy(); cropper = null; }
+    modal.hidden = true;
+    document.body.classList.remove('sin-scroll');
+  }
+
+  function mostrarVista(input, url) {
+    // Pone la imagen en la vista previa y oculta el banner vacío o las iniciales
+    var vista = document.getElementById(input.dataset.vista);
+    vista.src = url;
+    vista.hidden = false;
+    var hermano = vista.nextElementSibling;
+    if (hermano && (hermano.classList.contains('banner-vacio') || hermano.classList.contains('sin-foto'))) hermano.hidden = true;
+  }
+
+  document.querySelectorAll('input[type=file][data-vista]').forEach(function (input) {
+    input.addEventListener('change', function () {
+      var archivo = input.files[0];
+      if (!archivo) return;
+      if (!archivo.type.startsWith('image/')) { alert('Ese archivo no es una imagen.'); input.value = ''; return; }
+
+      // Si Cropper.js no cargó (sin internet), se sube la imagen tal cual y el servidor la recorta al centro
+      if (typeof Cropper === 'undefined') { mostrarVista(input, URL.createObjectURL(archivo)); return; }
+
+      inputActual = input;
+      document.getElementById('recortador-titulo').textContent = input.dataset.titulo;
+      modal.classList.toggle('redondo', !!input.dataset.redondo);  // guía circular para la foto
+      modal.hidden = false;
+      document.body.classList.add('sin-scroll');
+
+      imgRecorte.onload = function () {
+        cropper = new Cropper(imgRecorte, {
+          aspectRatio: Number(input.dataset.aspecto),  // 1 = cuadrado, 3 = banner 3:1
+          viewMode: 1,          // el recuadro no puede salirse de la imagen
+          dragMode: 'move',     // arrastrar mueve la imagen
+          autoCropArea: 1,      // el recuadro empieza tan grande como se pueda
+          background: false,
+          responsive: true,
+        });
+      };
+      imgRecorte.src = URL.createObjectURL(archivo);
+    });
+  });
+
+  modal.addEventListener('click', function (e) {
+    var accion = e.target.dataset.accion;
+    if (!accion || !cropper) return;
+    if (accion === 'zoom-mas') cropper.zoom(0.1);
+    if (accion === 'zoom-menos') cropper.zoom(-0.1);
+    if (accion === 'girar') cropper.rotate(90);
+    if (accion === 'cancelar') { inputActual.value = ''; cerrar(); }  // descarta la imagen elegida
+    if (accion === 'aplicar') {
+      // Genera la imagen recortada al tamaño final y la mete en el input como si el usuario la hubiera elegido
+      var lienzo = cropper.getCroppedCanvas({
+        width: Number(inputActual.dataset.ancho),
+        height: Number(inputActual.dataset.alto),
+        imageSmoothingQuality: 'high',
+        fillColor: '#ffffff',  // fondo blanco donde la imagen girada no cubra (en vez de negro)
+      });
+      var input = inputActual;
+      lienzo.toBlob(function (blob) {
+        var recortada = new File([blob], input.name + '.jpg', { type: 'image/jpeg' });
+        var dt = new DataTransfer();
+        dt.items.add(recortada);
+        input.files = dt.files;  // ahora el formulario enviará la versión recortada
+        mostrarVista(input, URL.createObjectURL(blob));
+        cerrar();
+      }, 'image/jpeg', 0.92);
+    }
+  });
+
+  // Tecla Escape = cancelar
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !modal.hidden) { inputActual.value = ''; cerrar(); }
+  });
+})();
+</script>
+{% endblock %}

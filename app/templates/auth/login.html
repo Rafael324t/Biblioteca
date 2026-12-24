@@ -1,0 +1,18 @@
+{# =====================================================================
+   app/templates/auth/login.html
+   Formulario de inicio de sesión.
+   ===================================================================== #}
+{% extends "base.html" %}
+{% block titulo %}Entrar{% endblock %}
+{% block contenido %}
+<form method="post" class="form-cuenta">
+  <h1>Entrar</h1>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Correo electrónico <input type="email" name="email" value="{{ email|default('') }}" required autofocus></label>
+  <label>Contraseña <input type="password" name="password" required></label>
+  <label class="check"><input type="checkbox" name="recordar"> Mantener la sesión iniciada</label>
+  <button>Entrar</button>
+  <p><a href="{{ url_for('auth.recuperar') }}">¿Olvidaste tu contraseña?</a></p>
+  <p>¿No tienes cuenta? <a href="{{ url_for('auth.registro') }}">Crea una</a></p>
+</form>
+{% endblock %}

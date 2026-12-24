@@ -1,0 +1,143 @@
+{# =====================================================================
+   app/templates/obra.html
+   Ficha de una obra: datos, listas, sinopsis, enlaces de compra, tráiler, formulario de reseña (estrellas) y reseñas de otros usuarios.
+   ===================================================================== #}
+{% extends "base.html" %}
+{% from "_macros.html" import estrellas, portada, tarjeta_resena, enlace_persona %}
+{% block titulo %}{{ obra.titulo }}{% endblock %}
+{% block contenido %}
+{% set es_peli = obra.tipo == 'pelicula' %}
+<section class="ficha">
+  {{ portada(obra, 'portada-grande') }}
+  <div class="info">
+    <span class="etiqueta">{{ NOMBRE_TIPO[obra.tipo][:-1] }}</span>
+    <h1>{{ obra.titulo }}</h1>
+    {# Autores o director como enlaces a sus otras obras.
+       Si la obra trae créditos con id (películas, mangas) se usan; si no, se separan
+       los nombres del texto "autores" y se buscan por nombre (libros y cómics). #}
+    {% set creadores = obra.personas('autor', 'director') %}
+    {% if not creadores and obra.autores %}
+      {% set creadores = [] %}
+      {% for n in obra.autores.split(', ') %}{% set _ = creadores.append({'nombre': n}) %}{% endfor %}
+    {% endif %}
+    <p class="autores">
+      {% if creadores %}{{ 'Dirigida por' if es_peli else 'de' }}
+        {% for c in creadores %}<strong>{{ enlace_persona(c, obra.tipo) }}</strong>{{ ', ' if not loop.last }}{% endfor %}
+      {% endif %}
+      {% if obra.anio %} · {{ obra.anio }}{% endif %}
+    </p>
+    <ul class="datos">
+      {% if obra.paginas %}<li>{{ obra.paginas }} {{ 'minutos' if es_peli else 'páginas' }}</li>{% endif %}
+      {% if obra.info_extra %}<li>{{ obra.info_extra }}</li>{% endif %}
+      {% if obra.isbn %}<li>ISBN {{ obra.isbn }}</li>{% endif %}
+    </ul>
+    <p class="promedio">
+      {% if promedio %}{{ estrellas(promedio) }} <strong>{{ promedio }}</strong> · {{ total }} calificaci{{ 'ones' if total != 1 else 'ón' }}
+      {% else %}Sin calificaciones todavía{% endif %}
+    </p>
+
+    {# ---------- Tu calificación: un clic en las estrellas y se guarda ---------- #}
+    {% if current_user.is_authenticated %}
+    <div class="mi-calificacion">
+      <span>Tu calificación</span>
+      <form method="post" action="{{ url_for('main.puntuar', obra_id=obra.id) }}" id="form-puntuar">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="estrellas" role="radiogroup" aria-label="Tu calificación">
+          {% for v in [5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5] %}
+            <input type="radio" id="p{{ v }}" name="puntuacion" value="{{ v }}" {% if mi_resena and mi_resena.puntuacion|float == v %}checked{% endif %}>
+            <label for="p{{ v }}" class="{{ 'mitad' if v % 1 else 'entera' }}" title="{{ v }} estrellas"></label>
+          {% endfor %}
+        </div>
+        {# Sin JavaScript se usa este botón; con JavaScript se guarda al hacer clic en una estrella #}
+        <noscript><button>Guardar</button></noscript>
+      </form>
+      {% if mi_resena %}
+        <strong class="nota">{{ mi_resena.puntuacion|float }}</strong>
+        <form method="post" action="{{ url_for('main.puntuar', obra_id=obra.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button name="puntuacion" value="quitar" class="enlace"
+                  {% if mi_resena.texto %}onclick="return confirm('Quitar la calificación también borra tu reseña escrita. ¿Continuar?')"{% endif %}>Quitar</button>
+        </form>
+      {% endif %}
+    </div>
+    <script>
+      // Guardar en cuanto se elige una estrella
+      document.querySelectorAll('#form-puntuar input[name=puntuacion]').forEach(function (r) {
+        r.addEventListener('change', function () { r.form.submit(); });
+      });
+    </script>
+    {% else %}
+    <p class="mi-calificacion"><a href="{{ url_for('auth.login', next=request.path) }}">Inicia sesión</a> para calificar.</p>
+    {% endif %}
+
+    {% if current_user.is_authenticated %}
+    <form method="post" action="{{ url_for('main.cambiar_lista', obra_id=obra.id) }}" class="botones-lista">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% for e in ESTADOS %}
+        <button name="estado" value="{{ e }}" class="{{ 'activo' if mi_entrada and mi_entrada.estado == e }}">{{ etiqueta_estado(e, obra.tipo) }}</button>
+      {% endfor %}
+      {% if mi_entrada %}<button name="estado" value="quitar" class="enlace">Quitar de mis listas</button>{% endif %}
+    </form>
+    {% endif %}
+
+    {# Reparto de la película: cada actor lleva a las películas en las que ha actuado #}
+    {% set reparto = obra.personas('reparto') %}
+    {% if reparto %}
+    <h3>Reparto</h3>
+    <ul class="reparto">
+      {% for c in reparto %}<li>{{ enlace_persona(c, 'pelicula') }}{% if c.personaje %} <span>{{ c.personaje }}</span>{% endif %}</li>{% endfor %}
+    </ul>
+    {% endif %}
+
+    {% if obra.sinopsis %}<h3>Sinopsis</h3><p class="sinopsis">{{ obra.sinopsis }}</p>{% endif %}
+
+    {% if enlaces %}
+    <h3>Dónde comprarlo</h3>
+    <div class="tiendas">{% for nombre, url in enlaces %}<a href="{{ url }}" target="_blank" rel="noopener">{{ nombre }} ↗</a>{% endfor %}</div>
+    {% endif %}
+    {% if es_peli and obra.donde_ver_url %}
+    <h3>Dónde verla</h3>
+    <div class="tiendas"><a href="{{ obra.donde_ver_url }}" target="_blank" rel="noopener">Ver plataformas disponibles ↗</a></div>
+    {% elif obra.fuente in ('jikan', 'kitsu') and obra.donde_ver_url %}
+    <p><a href="{{ obra.donde_ver_url }}" target="_blank" rel="noopener">Ver en {{ 'MyAnimeList' if obra.fuente == 'jikan' else 'Kitsu' }} ↗</a></p>
+    {% endif %}
+  </div>
+</section>
+
+{% if obra.trailer_youtube %}
+<section>
+  <h2>Tráiler</h2>
+  <div class="video">
+    <iframe src="https://www.youtube-nocookie.com/embed/{{ obra.trailer_youtube }}" title="Tráiler de {{ obra.titulo }}"
+            allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+  </div>
+</section>
+{% endif %}
+
+{# ---------- Reseña escrita (opcional): usa las estrellas de "Tu calificación" ---------- #}
+{% if current_user.is_authenticated %}
+<section>
+  <h2>{{ 'Tu reseña' if mi_resena and mi_resena.texto else 'Escribe una reseña' }} <span class="opcional">(opcional)</span></h2>
+  {% if mi_resena %}
+  <form method="post" action="{{ url_for('main.guardar_resena', obra_id=obra.id) }}" class="form-resena">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <textarea name="texto" rows="4" maxlength="5000" placeholder="¿Qué te pareció? Cuéntaselo a los demás">{{ mi_resena.texto or '' }}</textarea>
+    <button>{{ 'Actualizar' if mi_resena.texto else 'Publicar' }} reseña</button>
+  </form>
+  {% if mi_resena.texto %}
+  <form method="post" action="{{ url_for('main.borrar_resena', obra_id=obra.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="enlace peligro" onclick="return confirm('¿Eliminar el texto de tu reseña? Tus estrellas se mantienen.')">Eliminar mi reseña</button>
+  </form>
+  {% endif %}
+  {% else %}
+  <p class="vacio">Primero ponle estrellas arriba; después podrás escribir una reseña si quieres.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section>
+  <h2>Reseñas ({{ resenas|length }})</h2>
+  {% for r in resenas %}{{ tarjeta_resena(r, mostrar_obra=false) }}{% else %}<p class="vacio">Nadie ha escrito una reseña todavía.</p>{% endfor %}
+</section>
+{% endblock %}

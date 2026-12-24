@@ -1,0 +1,41 @@
+{# =====================================================================
+   app/templates/inicio.html
+   Página de inicio: lo más reseñado y las reseñas recientes.
+   ===================================================================== #}
+{% extends "base.html" %}
+{% from "_macros.html" import estrellas, portada, tarjeta_resena %}
+{% block titulo %}Inicio{% endblock %}
+{% block contenido %}
+<section class="hero">
+  <h1>Lleva el registro de todo lo que lees y ves.</h1>
+  <p>Libros, cómics, mangas y películas. Puntúa, reseña y arma tus listas.</p>
+  <div class="tipos-rapidos">
+    {% for t in TIPOS %}<a href="{{ url_for('main.buscar', tipo=t) }}">{{ NOMBRE_TIPO[t] }}</a>{% endfor %}
+  </div>
+</section>
+
+{# Buscador de usuarios (ya no está en la barra de arriba) #}
+<section class="buscar-gente">
+  <h2>Encuentra a otros lectores</h2>
+  <form class="buscar-usuarios" action="{{ url_for('main.buscar_usuarios') }}">
+    <input type="search" name="q" placeholder="Busca por nombre o @usuario" aria-label="Buscar usuarios">
+    <button>Buscar</button>
+  </form>
+</section>
+
+{% if populares %}
+<h2>Lo más calificado</h2>
+<div class="rejilla">
+  {% for obra, prom, total in populares %}
+  <a class="tarjeta" href="{{ url_for('main.obra', obra_id=obra.id) }}">
+    {{ portada(obra) }}
+    <strong>{{ obra.titulo }}</strong>
+    <small>{{ estrellas(prom) }} · {{ total }} calificaci{{ 'ones' if total != 1 else 'ón' }}</small>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h2>Reseñas recientes</h2>
+{% for r in recientes %}{{ tarjeta_resena(r) }}{% else %}<p class="vacio">Todavía no hay reseñas. ¡Busca algo y sé el primero!</p>{% endfor %}
+{% endblock %}

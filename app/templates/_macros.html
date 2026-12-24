@@ -1,0 +1,43 @@
+{# =====================================================================
+   app/templates/_macros.html
+   Macros: pedazos de HTML reutilizables (estrellas, portada, tarjeta de reseña). Se importan con {% from "_macros.html" import ... %}.
+   ===================================================================== #}
+{% macro estrellas(p) -%}
+  {%- set p = p|float -%}
+  <span class="estrellas-fijas" title="{{ p }} de 5">{{ '★' * p|int }}{% if p % 1 %}½{% endif %}</span>
+{%- endmacro %}
+
+{% macro portada(obra, clase='portada') -%}
+  {% if obra.portada_url %}<img class="{{ clase }}" src="{{ obra.portada_url }}" alt="Portada de {{ obra.titulo }}" loading="lazy">
+  {% else %}<div class="{{ clase }} sin-portada">{{ obra.titulo[:40] }}</div>{% endif %}
+{%- endmacro %}
+
+{# Enlace a la página de una persona (autor, director, actor).
+   Si la API dio su id, va directo a su página; si no, se busca por nombre. #}
+{% macro enlace_persona(c, tipo) -%}
+  {%- if c.id and c.fuente -%}
+    <a class="persona" href="{{ url_for('main.persona', fuente=c.fuente, id_persona=c.id) }}">{{ c.nombre }}</a>
+  {%- else -%}
+    <a class="persona" href="{{ url_for('main.persona_por_nombre', nombre=c.nombre, tipo=tipo) }}">{{ c.nombre }}</a>
+  {%- endif -%}
+{%- endmacro %}
+
+{# Avatar redondo: la foto del usuario o, si no tiene, sus iniciales #}
+{% macro avatar(u, tam='md') -%}
+  {% if u.foto %}<img class="avatar {{ tam }}" src="{{ url_for('static', filename='uploads/' ~ u.foto) }}" alt="Foto de {{ u.nombre_publico }}">
+  {% else %}<span class="avatar {{ tam }} sin-foto" aria-hidden="true">{{ u.iniciales }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro tarjeta_resena(r, mostrar_obra=true) -%}
+<article class="resena">
+  {% if mostrar_obra %}<a href="{{ url_for('main.obra', obra_id=r.obra.id) }}">{{ portada(r.obra, 'mini') }}</a>{% endif %}
+  <div>
+    {% if mostrar_obra %}<a class="titulo-resena" href="{{ url_for('main.obra', obra_id=r.obra.id) }}">{{ r.obra.titulo }}</a>{% endif %}
+    <div class="meta">
+      <a class="autor-resena" href="{{ url_for('main.perfil', nombre=r.usuario.nombre) }}">{{ avatar(r.usuario, 'xs') }} {{ r.usuario.nombre_publico }}</a>
+      {{ estrellas(r.puntuacion) }} <span>{{ r.creado_en.strftime('%d/%m/%Y') }}</span>
+    </div>
+    {% if r.texto %}<p>{{ r.texto }}</p>{% endif %}
+  </div>
+</article>
+{%- endmacro %}

@@ -1,0 +1,45 @@
+{# =====================================================================
+   app/templates/persona.html
+   Página de un autor, director o actor: su foto y biografía (si la API las
+   tiene) y sus obras agrupadas, ej. "Películas que dirigió" / "en las que actuó".
+   ===================================================================== #}
+{% extends "base.html" %}
+{% from "_macros.html" import portada %}
+{% block titulo %}{{ persona.nombre if persona else nombre }}{% endblock %}
+{% block contenido %}
+{% if error %}
+  <h1>{{ nombre }}</h1>
+  <div class="aviso error">{{ error }}</div>
+  <p><a href="{{ url_for('main.buscar', tipo=tipo, q=nombre) }}">Buscar “{{ nombre }}” como título</a></p>
+{% else %}
+<section class="cabecera-persona">
+  {% if persona.foto %}<img class="foto-persona" src="{{ persona.foto }}" alt="Foto de {{ persona.nombre }}">{% endif %}
+  <div>
+    <span class="etiqueta">{{ 'Persona' if tipo == 'pelicula' else 'Autor' }}</span>
+    <h1>{{ persona.nombre }}</h1>
+    {% if persona.bio and persona.bio|length > 280 %}
+      {# Biografía larga: se muestra recortada y se despliega con "Leer más" #}
+      <details class="bio-persona">
+        <summary><span class="corto">{{ persona.bio[:280] }}… </span><span class="mas">Leer más</span><span class="menos">Leer menos</span></summary>
+        <p>{{ persona.bio }}</p>
+      </details>
+    {% elif persona.bio %}
+      <p class="bio-persona">{{ persona.bio }}</p>
+    {% endif %}
+  </div>
+</section>
+
+{% for seccion in persona.secciones %}
+  <h2>{{ seccion.titulo }} <span class="cuenta">{{ seccion.obras|length }}</span></h2>
+  <div class="rejilla">
+    {% for o in seccion.obras %}
+    <a class="tarjeta" href="{{ url_for('main.obra_externa', tipo=o.tipo, fuente=o.fuente, id_externo=o.id_externo) }}">
+      {{ portada(o) }}
+      <strong>{{ o.titulo }}</strong>
+      <small>{{ o.detalle or '' }}{% if o.detalle and o.anio %} · {% endif %}{{ o.anio or '' }}</small>
+    </a>
+    {% endfor %}
+  </div>
+{% endfor %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,29 @@
+{# =====================================================================
+   app/templates/buscar.html
+   Resultados de búsqueda por tipo (libros, cómics, mangas, películas).
+   ===================================================================== #}
+{% extends "base.html" %}
+{% from "_macros.html" import portada %}
+{% block titulo %}Buscar {{ NOMBRE_TIPO[tipo]|lower }}{% endblock %}
+{% block contenido %}
+<div class="pestanas">
+  {% for t in TIPOS %}<a class="{{ 'activa' if t == tipo }}" href="{{ url_for('main.buscar', tipo=t, q=q) }}">{{ NOMBRE_TIPO[t] }}</a>{% endfor %}
+</div>
+{% if error %}<div class="aviso error">{{ error }}</div>{% endif %}
+{% if q %}
+  <h2>Resultados para “{{ q }}”</h2>
+  <div class="rejilla">
+    {% for r in resultados %}
+    <a class="tarjeta" href="{{ url_for('main.obra_externa', tipo=r.tipo, fuente=r.fuente, id_externo=r.id_externo) }}">
+      {{ portada(r) }}
+      <strong>{{ r.titulo }}</strong>
+      <small>{{ r.autores or '' }}{% if r.anio %} · {{ r.anio }}{% endif %}</small>
+    </a>
+    {% else %}
+      {% if not error %}<p class="vacio">No encontramos nada. Prueba con otro título.</p>{% endif %}
+    {% endfor %}
+  </div>
+{% else %}
+  <p class="vacio">Escribe un título arriba para buscar {{ NOMBRE_TIPO[tipo]|lower }}.</p>
+{% endif %}
+{% endblock %}

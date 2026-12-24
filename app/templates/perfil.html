@@ -1,0 +1,104 @@
+{# =====================================================================
+   app/templates/perfil.html
+   Perfil de un usuario: banner, foto, bio y estadísticas. Pestañas:
+   Resumen (estantes de leídos por tipo y películas vistas), Listas y Reseñas.
+   ===================================================================== #}
+{% extends "base.html" %}
+{% from "_macros.html" import estrellas, portada, tarjeta_resena, avatar %}
+{% block titulo %}{{ usuario.nombre_publico }} (@{{ usuario.nombre }}){% endblock %}
+{% block contenido %}
+{% set es_mio = current_user.is_authenticated and current_user.id == usuario.id %}
+
+{# ---------- Cabecera: banner + foto + datos ---------- #}
+<section class="cabecera-perfil">
+  {% if usuario.banner %}
+    <img class="banner" src="{{ url_for('static', filename='uploads/' ~ usuario.banner) }}" alt="">
+  {% else %}
+    <div class="banner banner-vacio"></div>
+  {% endif %}
+  <div class="datos-perfil">
+    {{ avatar(usuario, 'xl') }}
+    <div class="nombres">
+      <h1>{{ usuario.nombre_publico }}</h1>
+      <span class="usuario">@{{ usuario.nombre }} · se unió en {{ usuario.creado_en.strftime('%m/%Y') }}</span>
+    </div>
+    {% if es_mio %}<a class="boton secundario" href="{{ url_for('main.editar_perfil') }}">Editar perfil</a>{% endif %}
+  </div>
+  {% if usuario.bio %}<p class="bio">{{ usuario.bio }}</p>{% endif %}
+
+  {# Estadísticas: cada una lleva a la lista completa de ese tipo #}
+  <ul class="estadisticas">
+    {% for t in TIPOS %}
+    <li><a href="{{ url_for('main.perfil', nombre=usuario.nombre, ver='listas', estado='completado', tipo=t) }}">
+      <strong>{{ completados.get(t, 0) }}</strong>{{ NOMBRE_TIPO[t]|lower }} {{ 'vistas' if t == 'pelicula' else 'leídos' }}</a></li>
+    {% endfor %}
+    <li><span><strong>{{ total_calificaciones }}</strong>calificaciones</span></li>
+    <li><a href="{{ url_for('main.perfil', nombre=usuario.nombre, ver='resenas') }}"><strong>{{ total_resenas }}</strong>reseñas</a></li>
+  </ul>
+</section>
+
+<div class="pestanas">
+  <a class="{{ 'activa' if pestana == 'resumen' }}" href="{{ url_for('main.perfil', nombre=usuario.nombre) }}">Resumen</a>
+  <a class="{{ 'activa' if pestana == 'listas' }}" href="{{ url_for('main.perfil', nombre=usuario.nombre, ver='listas') }}">Listas</a>
+  <a class="{{ 'activa' if pestana == 'resenas' }}" href="{{ url_for('main.perfil', nombre=usuario.nombre, ver='resenas') }}">Reseñas ({{ total_resenas }})</a>
+</div>
+
+{% if pestana == 'resumen' %}
+  {# ---------- Leyendo / viendo ahora ---------- #}
+  {% if leyendo %}
+  <h2>Leyendo / viendo ahora</h2>
+  <div class="estante">
+    {% for e in leyendo %}
+    <a class="tarjeta" href="{{ url_for('main.obra', obra_id=e.obra.id) }}">{{ portada(e.obra) }}<strong>{{ e.obra.titulo }}</strong></a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {# ---------- Un estante por tipo: libros, cómics y mangas leídos, películas vistas ---------- #}
+  {% for t, entradas in estantes %}
+  <div class="titulo-estante">
+    <h2>{{ NOMBRE_TIPO[t] }} {{ 'vistas' if t == 'pelicula' else 'leídos' }} <span>{{ completados.get(t, 0) }}</span></h2>
+    {% if completados.get(t, 0) > entradas|length %}
+      <a href="{{ url_for('main.perfil', nombre=usuario.nombre, ver='listas', estado='completado', tipo=t) }}">Ver todos →</a>
+    {% endif %}
+  </div>
+  {% if entradas %}
+  <div class="estante">
+    {% for e in entradas %}
+    <a class="tarjeta" href="{{ url_for('main.obra', obra_id=e.obra.id) }}">
+      {{ portada(e.obra) }}
+      <strong>{{ e.obra.titulo }}</strong>
+      {% if mis_notas.get(e.obra.id) %}<small>{{ estrellas(mis_notas[e.obra.id]) }}</small>{% endif %}
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+    <p class="vacio">Todavía no hay {{ NOMBRE_TIPO[t]|lower }} {{ 'vistas' if t == 'pelicula' else 'leídos' }}.</p>
+  {% endif %}
+  {% endfor %}
+
+{% elif pestana == 'resenas' %}
+  {% for r in resenas %}{{ tarjeta_resena(r) }}{% else %}<p class="vacio">Sin reseñas todavía.</p>{% endfor %}
+
+{% else %}
+  {# ---------- Listas completas con filtros ---------- #}
+  <div class="filtros">
+    {% for e in ESTADOS %}
+      <a class="{{ 'activa' if e == estado }}" href="{{ url_for('main.perfil', nombre=usuario.nombre, ver='listas', estado=e, tipo=tipo) }}">
+        {{ etiqueta_estado(e, tipo or 'libro') }} ({{ conteos.get(e, 0) }})</a>
+    {% endfor %}
+    <span class="separador"></span>
+    <a class="{{ 'activa' if not tipo }}" href="{{ url_for('main.perfil', nombre=usuario.nombre, ver='listas', estado=estado) }}">Todo</a>
+    {% for t in TIPOS %}
+      <a class="{{ 'activa' if t == tipo }}" href="{{ url_for('main.perfil', nombre=usuario.nombre, ver='listas', estado=estado, tipo=t) }}">{{ NOMBRE_TIPO[t] }}</a>
+    {% endfor %}
+  </div>
+  <div class="rejilla">
+    {% for e in entradas %}
+    <a class="tarjeta" href="{{ url_for('main.obra', obra_id=e.obra.id) }}">
+      {{ portada(e.obra) }}<strong>{{ e.obra.titulo }}</strong><small>{{ NOMBRE_TIPO[e.obra.tipo][:-1] }}</small>
+    </a>
+    {% else %}<p class="vacio">Esta lista está vacía.</p>{% endfor %}
+  </div>
+{% endif %}
+{% endblock %}
