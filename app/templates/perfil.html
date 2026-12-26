@@ -4,7 +4,7 @@
    Resumen (estantes de leídos por tipo y películas vistas), Listas y Reseñas.
    ===================================================================== #}
 {% extends "base.html" %}
-{% from "_macros.html" import estrellas, portada, tarjeta_resena, avatar %}
+{% from "_macros.html" import estrellas, portada, tarjeta_resena, avatar, nombre_usuario with context %}
 {% block titulo %}{{ usuario.nombre_publico }} (@{{ usuario.nombre }}){% endblock %}
 {% block contenido %}
 {% set es_mio = current_user.is_authenticated and current_user.id == usuario.id %}
@@ -19,10 +19,21 @@
   <div class="datos-perfil">
     {{ avatar(usuario, 'xl') }}
     <div class="nombres">
-      <h1>{{ usuario.nombre_publico }}</h1>
+      <h1>{{ nombre_usuario(usuario) }}</h1>
       <span class="usuario">@{{ usuario.nombre }} · se unió en {{ usuario.creado_en.strftime('%m/%Y') }}</span>
     </div>
-    {% if es_mio %}<a class="boton secundario" href="{{ url_for('main.editar_perfil') }}">Editar perfil</a>{% endif %}
+    {% if es_mio %}<a class="boton secundario" href="{{ url_for('main.editar_perfil') }}">Editar perfil</a>
+    {% elif current_user.is_authenticated %}
+    {# Botón Seguir / Siguiendo: al pasar el mouse sobre "Siguiendo" ofrece dejar de seguir #}
+    <form method="post" action="{{ url_for('main.seguir', nombre=usuario.nombre) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if lo_sigo and me_sigue %}<span class="insignia-amigos" title="Se siguen mutuamente">🤝 Amigos</span>{% elif me_sigue %}<span class="insignia-te-sigue">Te sigue</span>{% endif %}
+      {% if lo_sigo %}<button class="boton secundario boton-siguiendo"><span>Siguiendo</span></button>
+      {% else %}<button class="boton">Seguir</button>{% endif %}
+    </form>
+    {% else %}
+    <a class="boton" href="{{ url_for('auth.login', next=request.path) }}">Seguir</a>
+    {% endif %}
   </div>
   {% if usuario.bio %}<p class="bio">{{ usuario.bio }}</p>{% endif %}
 
@@ -33,6 +44,9 @@
       <strong>{{ completados.get(t, 0) }}</strong>{{ NOMBRE_TIPO[t]|lower }} {{ 'vistas' if t == 'pelicula' else 'leídos' }}</a></li>
     {% endfor %}
     <li><span><strong>{{ total_calificaciones }}</strong>calificaciones</span></li>
+    <li><a href="{{ url_for('main.lista_seguidores', nombre=usuario.nombre, modo='seguidores') }}"><strong>{{ total_seguidores }}</strong>seguidor{{ 'es' if total_seguidores != 1 }}</a></li>
+    <li><a href="{{ url_for('main.lista_seguidores', nombre=usuario.nombre, modo='siguiendo') }}"><strong>{{ total_siguiendo }}</strong>siguiendo</a></li>
+    <li><a href="{{ url_for('main.lista_seguidores', nombre=usuario.nombre, modo='amigos') }}"><strong>{{ total_amigos }}</strong>amigo{{ 's' if total_amigos != 1 }}</a></li>
     <li><a href="{{ url_for('main.perfil', nombre=usuario.nombre, ver='resenas') }}"><strong>{{ total_resenas }}</strong>reseñas</a></li>
   </ul>
 </section>
@@ -78,7 +92,7 @@
   {% endfor %}
 
 {% elif pestana == 'resenas' %}
-  {% for r in resenas %}{{ tarjeta_resena(r) }}{% else %}<p class="vacio">Sin reseñas todavía.</p>{% endfor %}
+  <div class="rejilla-resenas">{% for r in resenas %}{{ tarjeta_resena(r) }}{% else %}<p class="vacio">Sin reseñas todavía.</p>{% endfor %}</div>
 
 {% else %}
   {# ---------- Listas completas con filtros ---------- #}

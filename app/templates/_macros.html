@@ -22,22 +22,119 @@
   {%- endif -%}
 {%- endmacro %}
 
+{# Fila horizontal de portadas con flechas (las mueve static/carrusel.js).
+   internas=true: obras ya guardadas en la base (enlazan a /obra/<id>);
+   internas=false: obras que vienen de una API (se guardan al abrirlas). #}
+{% macro carrusel(obras, internas=false) -%}
+<div class="carrusel">
+  <button class="flecha izq" type="button" aria-label="Anterior" hidden>‹</button>
+  <div class="fila-portadas">
+    {% for o in obras %}
+    <a class="tarjeta-fila" href="{{ url_for('main.obra', obra_id=o.id) if internas else url_for('main.obra_externa', tipo=o.tipo, fuente=o.fuente, id_externo=o.id_externo) }}">
+      {{ portada(o) }}
+      <span class="titulo-fila">{{ o.titulo }}</span>
+      {% if o.anio %}<span class="anio-fila">{{ o.anio }}</span>{% endif %}
+    </a>
+    {% endfor %}
+  </div>
+  <button class="flecha der" type="button" aria-label="Siguiente" hidden>›</button>
+</div>
+{%- endmacro %}
+
 {# Avatar redondo: la foto del usuario o, si no tiene, sus iniciales #}
 {% macro avatar(u, tam='md') -%}
   {% if u.foto %}<img class="avatar {{ tam }}" src="{{ url_for('static', filename='uploads/' ~ u.foto) }}" alt="Foto de {{ u.nombre_publico }}">
   {% else %}<span class="avatar {{ tam }} sin-foto" aria-hidden="true">{{ u.iniciales }}</span>{% endif %}
 {%- endmacro %}
 
-{% macro tarjeta_resena(r, mostrar_obra=true) -%}
-<article class="resena">
-  {% if mostrar_obra %}<a href="{{ url_for('main.obra', obra_id=r.obra.id) }}">{{ portada(r.obra, 'mini') }}</a>{% endif %}
-  <div>
-    {% if mostrar_obra %}<a class="titulo-resena" href="{{ url_for('main.obra', obra_id=r.obra.id) }}">{{ r.obra.titulo }}</a>{% endif %}
+{# Nombre visible de un usuario; los admins llevan una corona al lado #}
+{% macro nombre_usuario(u) -%}
+  {{ u.nombre_publico }}{% if u.es_admin %} <span class="corona" title="Administrador de Estante" aria-label="Administrador">👑</span>{% endif %}
+{%- endmacro %}
+
+{# Tarjeta de una reseña con sus likes / dislikes.
+   completa=true (en la página de la obra) muestra además las respuestas y el formulario
+   para responder; en las demás páginas solo un enlace con cuántas respuestas tiene.
+   OJO: este macro usa current_user y request, así que se importa "with context". #}
+{% macro tarjeta_resena(r, mostrar_obra=true, completa=false) -%}
+{% set con_sesion = current_user.is_authenticated %}
+{% set volver = request.full_path.rstrip('?') ~ '#resena-' ~ r.id %}
+<article class="resena {{ 'con-obra' if mostrar_obra }}" id="resena-{{ r.id }}">
+  {% if mostrar_obra %}
+  {# Estilo "tarjeta": portada pequeña + autor, título grande con el año y las estrellas #}
+  <div class="cabeza-resena">
+    <a href="{{ url_for('main.obra', obra_id=r.obra.id) }}" class="portada-resena">{{ portada(r.obra, 'mini') }}</a>
+    <div class="datos-resena">
+      <a class="autor-resena" href="{{ url_for('main.perfil', nombre=r.usuario.nombre) }}">{{ avatar(r.usuario, 'xs') }} {{ nombre_usuario(r.usuario) }}</a>
+      <a class="titulo-resena" href="{{ url_for('main.obra', obra_id=r.obra.id) }}">{{ r.obra.titulo }}</a>{% if r.obra.anio %} <span class="anio-resena">{{ r.obra.anio }}</span>{% endif %}
+      <div class="meta">
+        {{ estrellas(r.puntuacion) }}
+        <a class="contador-respuestas" href="{{ url_for('main.obra', obra_id=r.obra_id) }}#resena-{{ r.id }}" title="Respuestas">💬 {{ r.respuestas|length }}</a>
+      </div>
+    </div>
+  </div>
+  <div class="cuerpo-resena">
+  {% else %}
+  <div class="cuerpo-resena">
     <div class="meta">
-      <a class="autor-resena" href="{{ url_for('main.perfil', nombre=r.usuario.nombre) }}">{{ avatar(r.usuario, 'xs') }} {{ r.usuario.nombre_publico }}</a>
+      <a class="autor-resena" href="{{ url_for('main.perfil', nombre=r.usuario.nombre) }}">{{ avatar(r.usuario, 'xs') }} {{ nombre_usuario(r.usuario) }}</a>
       {{ estrellas(r.puntuacion) }} <span>{{ r.creado_en.strftime('%d/%m/%Y') }}</span>
     </div>
-    {% if r.texto %}<p>{{ r.texto }}</p>{% endif %}
+  {% endif %}
+    {% if r.texto %}<p class="texto-resena">{{ r.texto }}</p>{% endif %}
+
+    {# ---- Like / dislike (no se puede votar la propia reseña) ---- #}
+    <div class="acciones-resena">
+      {% set mi_voto = r.voto_de(current_user) %}
+      {% if con_sesion and current_user.id != r.usuario_id %}
+      <form method="post" action="{{ url_for('main.votar_resena', resena_id=r.id) }}" class="votos">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="volver" value="{{ volver }}">
+        <button name="valor" value="1" class="voto {{ 'activo' if mi_voto == 1 }}" title="Me gusta" aria-pressed="{{ 'true' if mi_voto == 1 else 'false' }}">👍 <span class="txt-voto">Me gusta</span> {{ r.likes }}</button>
+        <button name="valor" value="-1" class="voto {{ 'activo' if mi_voto == -1 }}" title="No me gusta" aria-pressed="{{ 'true' if mi_voto == -1 else 'false' }}">👎 {{ r.dislikes }}</button>
+      </form>
+      {% else %}
+      <span class="votos"><span class="voto fijo" title="Me gusta">👍 <span class="txt-voto">Me gusta</span> {{ r.likes }}</span><span class="voto fijo" title="No me gusta">👎 {{ r.dislikes }}</span></span>
+      {% endif %}
+      {% if not completa and not mostrar_obra %}
+      <a class="ver-respuestas" href="{{ url_for('main.obra', obra_id=r.obra_id) }}#resena-{{ r.id }}">💬 {{ r.respuestas|length }} respuesta{{ 's' if r.respuestas|length != 1 }}</a>
+      {% endif %}
+      {% if con_sesion and current_user.es_admin and current_user.id != r.usuario_id %}
+      <form method="post" action="{{ url_for('main.moderar_resena', resena_id=r.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="volver" value="{{ request.full_path.rstrip('?') }}">
+        <button class="enlace peligro" onclick="return confirm('¿Borrar esta reseña como admin? Sus estrellas se mantienen.')">Borrar (admin)</button>
+      </form>
+      {% endif %}
+    </div>
+
+    {# ---- Respuestas ---- #}
+    {% if completa %}
+    <div class="respuestas">
+      {% for resp in r.respuestas %}
+      <div class="respuesta">
+        <div class="meta">
+          <a class="autor-resena" href="{{ url_for('main.perfil', nombre=resp.usuario.nombre) }}">{{ avatar(resp.usuario, 'xs') }} {{ nombre_usuario(resp.usuario) }}</a>
+          <span>{{ resp.creado_en.strftime('%d/%m/%Y') }}</span>
+          {% if con_sesion and (current_user.id in (resp.usuario_id, r.usuario_id) or current_user.es_admin) %}
+          <form method="post" action="{{ url_for('main.borrar_respuesta', respuesta_id=resp.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="enlace peligro" onclick="return confirm('¿Borrar esta respuesta?')">Borrar</button>
+          </form>
+          {% endif %}
+        </div>
+        <p>{{ resp.texto }}</p>
+      </div>
+      {% endfor %}
+      {% if con_sesion %}
+      <form method="post" action="{{ url_for('main.responder_resena', resena_id=r.id) }}" class="form-respuesta">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="text" name="texto" maxlength="1000" required placeholder="Responder a {{ r.usuario.nombre_publico }}…" aria-label="Escribe una respuesta">
+        <button>Responder</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
   </div>
 </article>
 {%- endmacro %}

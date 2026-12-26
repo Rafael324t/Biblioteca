@@ -67,6 +67,7 @@ COLUMNAS_NUEVAS = {
     },
     "obras": {
         "creditos": "TEXT",  # autores / director / reparto con su id (JSON)
+        "fondo_url": "VARCHAR(1000)",  # imagen del banner de la obra
     },
 }
 

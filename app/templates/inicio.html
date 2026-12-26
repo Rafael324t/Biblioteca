@@ -1,41 +1,93 @@
 {# =====================================================================
    app/templates/inicio.html
-   Página de inicio: lo más reseñado y las reseñas recientes.
+   Página de inicio: bienvenida, lo popular de la semana en Estante, filas de
+   tendencias (películas, mangas y libros), lo recién calificado y las reseñas.
    ===================================================================== #}
 {% extends "base.html" %}
-{% from "_macros.html" import estrellas, portada, tarjeta_resena %}
+{% from "_macros.html" import estrellas, portada, tarjeta_resena, carrusel with context %}
 {% block titulo %}Inicio{% endblock %}
 {% block contenido %}
+
+{# ---------- Bienvenida ---------- #}
+{% if current_user.is_authenticated %}
+<section class="bienvenida">
+  <h1>Hola, {{ current_user.nombre_publico }}.</h1>
+  <p>Esto es lo que la comunidad está leyendo y viendo.</p>
+</section>
+{% else %}
 <section class="hero">
   <h1>Lleva el registro de todo lo que lees y ves.</h1>
-  <p>Libros, cómics, mangas y películas. Puntúa, reseña y arma tus listas.</p>
-  <div class="tipos-rapidos">
-    {% for t in TIPOS %}<a href="{{ url_for('main.buscar', tipo=t) }}">{{ NOMBRE_TIPO[t] }}</a>{% endfor %}
-  </div>
+  <p>Libros, cómics, mangas y películas. Califica, reseña, arma tus listas y sigue a tus amigos.</p>
+  <a class="boton" href="{{ url_for('auth.registro') }}">Crea tu cuenta gratis</a>
 </section>
+{% endif %}
 
-{# Buscador de usuarios (ya no está en la barra de arriba) #}
-<section class="buscar-gente">
-  <h2>Encuentra a otros lectores</h2>
-  <form class="buscar-usuarios" action="{{ url_for('main.buscar_usuarios') }}">
-    <input type="search" name="q" placeholder="Busca por nombre o @usuario" aria-label="Buscar usuarios">
-    <button>Buscar</button>
-  </form>
-</section>
+{# ---------- Explorar por tipo ---------- #}
+<nav class="explorar" aria-label="Explorar por tipo">
+  <span>Explorar</span>
+  {% for t in TIPOS %}<a href="{{ url_for('main.buscar', tipo=t) }}">{{ NOMBRE_TIPO[t] }}</a>{% endfor %}
+  <a href="{{ url_for('main.buscar_usuarios') }}">Usuarios</a>
+</nav>
 
+{# ---------- Popular en Estante: portadas grandes con sus números ---------- #}
 {% if populares %}
-<h2>Lo más calificado</h2>
-<div class="rejilla">
-  {% for obra, prom, total in populares %}
-  <a class="tarjeta" href="{{ url_for('main.obra', obra_id=obra.id) }}">
+<div class="titulo-seccion">
+  <h2>Popular en Estante esta semana</h2>
+</div>
+<div class="populares">
+  {% for obra, prom, total, vistos, n_resenas in populares %}
+  <a class="tarjeta-popular" href="{{ url_for('main.obra', obra_id=obra.id) }}">
     {{ portada(obra) }}
-    <strong>{{ obra.titulo }}</strong>
-    <small>{{ estrellas(prom) }} · {{ total }} calificaci{{ 'ones' if total != 1 else 'ón' }}</small>
+    <span class="titulo-popular">{{ obra.titulo }}</span>
+    <span class="numeros">
+      <span title="{{ vistos }} personas {{ 'la vieron' if obra.tipo == 'pelicula' else 'lo leyeron' }}"><span class="icono-visto">●</span> {{ vistos }}</span>
+      <span title="Promedio {{ prom }} de 5 ({{ total }} calificaciones)"><span class="icono-estrella">★</span> {{ prom }}</span>
+      <span title="{{ n_resenas }} reseñas"><span class="icono-resena">💬</span> {{ n_resenas }}</span>
+    </span>
   </a>
   {% endfor %}
 </div>
 {% endif %}
 
-<h2>Reseñas recientes</h2>
-{% for r in recientes %}{{ tarjeta_resena(r) }}{% else %}<p class="vacio">Todavía no hay reseñas. ¡Busca algo y sé el primero!</p>{% endfor %}
+{# ---------- Filas de tendencias (vienen de TMDB, Kitsu y Open Library) ---------- #}
+{% for titulo, tipo, obras in filas_tendencias %}
+<div class="titulo-seccion">
+  <h2>{{ titulo }}</h2>
+  <a href="{{ url_for('main.buscar', tipo=tipo) }}">Ver más {{ NOMBRE_TIPO[tipo]|lower }}</a>
+</div>
+{{ carrusel(obras) }}
+{% endfor %}
+
+{# ---------- Recién calificado: tira de portadas pequeñas ---------- #}
+{% if recien %}
+<div class="titulo-seccion"><h2>Recién calificado</h2></div>
+<div class="recien">
+  {% for obra in recien %}
+  <a href="{{ url_for('main.obra', obra_id=obra.id) }}" title="{{ obra.titulo }}">{{ portada(obra, 'mini') }}</a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{# ---------- Reseñas: dos columnas, como tarjetas ---------- #}
+{% if de_seguidos %}
+<div class="titulo-seccion"><h2>De gente que sigues</h2></div>
+<div class="rejilla-resenas">{% for r in de_seguidos %}{{ tarjeta_resena(r) }}{% endfor %}</div>
+{% endif %}
+
+<div class="titulo-seccion"><h2>Reseñas populares esta semana</h2></div>
+<div class="rejilla-resenas">
+  {% for r in recientes %}{{ tarjeta_resena(r) }}{% else %}<p class="vacio">Todavía no hay reseñas. ¡Busca algo y sé el primero!</p>{% endfor %}
+</div>
+
+{# ---------- Buscar gente ---------- #}
+<section class="banda-gente">
+  <div>
+    <h2>Encuentra a otros lectores</h2>
+    <p>Sigue a otras personas para ver sus reseñas aquí. Si se siguen mutuamente, serán amigos.</p>
+  </div>
+  <form class="buscar-usuarios" action="{{ url_for('main.buscar_usuarios') }}">
+    <input type="search" name="q" placeholder="Busca por nombre o @usuario" aria-label="Buscar usuarios">
+    <button>Buscar</button>
+  </form>
+</section>
 {% endblock %}

@@ -140,11 +140,18 @@ def verificar_token(token):
 
 
 def enviar_correo_recuperacion(usuario):
-    # _external=True genera la URL completa (http://...), necesaria dentro de un correo
+    # _external=True genera la URL completa (https://...), necesaria dentro de un correo
     enlace = url_for("auth.restablecer", token=generar_token(usuario), _external=True)
-    cuerpo = (f"Hola {usuario.nombre},\n\n"
-              f"Para crear una nueva contraseña entra a este enlace (vence en 1 hora):\n{enlace}\n\n"
-              "Si no pediste este cambio, ignora este correo.")
+    nombre = usuario.nombre_publico
+
+    # Versión en texto plano (la leen los programas de correo que no muestran HTML)
+    cuerpo = (f"Hola {nombre},\n\n"
+              "Recibimos una solicitud para cambiar la contraseña de tu cuenta de Estante "
+              f"(@{usuario.nombre}).\n\n"
+              f"Para crear una contraseña nueva, abre este enlace. Vence en 1 hora y solo sirve una vez:\n"
+              f"{enlace}\n\n"
+              "Si no fuiste tú, ignora este correo: tu contraseña actual sigue funcionando.\n\n"
+              "— Estante")
 
     # Modo desarrollo: si no configuraste el correo en .env, se imprime en la terminal
     if not current_app.config.get("MAIL_SERVER"):
@@ -152,7 +159,13 @@ def enviar_correo_recuperacion(usuario):
         print(f"Para: {usuario.email}\n{cuerpo}\n" + "=" * 60 + "\n")
         return
 
-    mail.send(Message("Recupera tu contraseña", recipients=[usuario.email], body=cuerpo))
+    # Los filtros de spam desconfían de los correos vacíos, sin nombre de remitente o
+    # solo con un enlace. Por eso va con nombre ("Estante"), un asunto claro y una
+    # versión HTML sencilla además del texto plano.
+    remitente = current_app.config.get("MAIL_DEFAULT_SENDER") or current_app.config.get("MAIL_USERNAME")
+    html = render_template("auth/correo_recuperacion.html", nombre=nombre, usuario=usuario, enlace=enlace)
+    mail.send(Message("Restablece tu contraseña de Estante", sender=("Estante", remitente),
+                      recipients=[usuario.email], body=cuerpo, html=html, reply_to=remitente))
 
 
 @bp.route("/recuperar", methods=["GET", "POST"])

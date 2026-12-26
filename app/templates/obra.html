@@ -3,11 +3,19 @@
    Ficha de una obra: datos, listas, sinopsis, enlaces de compra, tráiler, formulario de reseña (estrellas) y reseñas de otros usuarios.
    ===================================================================== #}
 {% extends "base.html" %}
-{% from "_macros.html" import estrellas, portada, tarjeta_resena, enlace_persona %}
+{% from "_macros.html" import estrellas, portada, tarjeta_resena, enlace_persona, avatar, nombre_usuario with context %}
 {% block titulo %}{{ obra.titulo }}{% endblock %}
 {% block contenido %}
 {% set es_peli = obra.tipo == 'pelicula' %}
-<section class="ficha">
+{# ---------- Banner: imagen panorámica (películas y mangas de Kitsu) o, si la obra
+     no tiene, su portada ampliada y difuminada como fondo ---------- #}
+{% set imagen_banner = obra.fondo_url or obra.portada_url %}
+{% if imagen_banner %}
+<div class="banner-obra {{ 'difuminado' if not obra.fondo_url }}" aria-hidden="true">
+  <div class="banner-obra-img" style="background-image: url('{{ imagen_banner }}')"></div>
+</div>
+{% endif %}
+<section class="ficha {{ 'con-banner' if imagen_banner }}">
   {{ portada(obra, 'portada-grande') }}
   <div class="info">
     <span class="etiqueta">{{ NOMBRE_TIPO[obra.tipo][:-1] }}</span>
@@ -102,6 +110,51 @@
     <p><a href="{{ obra.donde_ver_url }}" target="_blank" rel="noopener">Ver en {{ 'MyAnimeList' if obra.fuente == 'jikan' else 'Kitsu' }} ↗</a></p>
     {% endif %}
   </div>
+
+  {# ---------- Columna lateral: gráfica de calificaciones y amigos ---------- #}
+  <aside class="lateral">
+    {# Gráfica de barras: cuánta gente dio cada calificación, de ½ a 5 estrellas #}
+    <div class="bloque-lateral">
+      <h3>Calificaciones</h3>
+      {% set maximo = distribucion|map(attribute=1)|max %}
+      {% if total %}
+      <div class="grafica-notas">
+        <span class="extremo" aria-hidden="true">★</span>
+        <ol class="barras" aria-label="Cuántas personas dieron cada calificación">
+          {% for valor, n, texto_valor in distribucion %}
+          {% set etiqueta = n ~ (' persona dio ' if n == 1 else ' personas dieron ') ~ texto_valor ~ ' ★' %}
+          <li class="barra-nota {{ 'vacia' if not n }}" title="{{ etiqueta }}" data-tip="{{ etiqueta }}">
+            <span class="relleno" style="height: {{ (n / maximo * 100)|round(1) if maximo else 0 }}%"></span>
+            <span class="solo-lector">{{ etiqueta }}</span>
+          </li>
+          {% endfor %}
+        </ol>
+        <span class="extremo" aria-hidden="true">★★★★★</span>
+      </div>
+      <p class="resumen-notas"><strong>{{ promedio }}</strong> de 5 · {{ total }} calificaci{{ 'ones' if total != 1 else 'ón' }}</p>
+      {% else %}
+      <p class="vacio">Todavía nadie la ha calificado.</p>
+      {% endif %}
+    </div>
+
+    {# Amigos (se siguen mutuamente) que la tienen en sus listas o la calificaron #}
+    {% if amigos %}
+    <div class="bloque-lateral">
+      <h3>Amigos que también {{ 'la vieron' if es_peli else 'lo leyeron' }}</h3>
+      <ul class="amigos-obra">
+        {% for amigo, estado, nota in amigos %}
+        <li>
+          <a href="{{ url_for('main.perfil', nombre=amigo.nombre) }}" title="{{ amigo.nombre_publico }}">
+            {{ avatar(amigo, 'md') }}
+            <span class="nombre-amigo">{{ nombre_usuario(amigo) }}</span>
+            {% if nota %}{{ estrellas(nota) }}{% elif estado %}<small>{{ etiqueta_estado(estado, obra.tipo) }}</small>{% endif %}
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+  </aside>
 </section>
 
 {% if obra.trailer_youtube %}
@@ -138,6 +191,6 @@
 
 <section>
   <h2>Reseñas ({{ resenas|length }})</h2>
-  {% for r in resenas %}{{ tarjeta_resena(r, mostrar_obra=false) }}{% else %}<p class="vacio">Nadie ha escrito una reseña todavía.</p>{% endfor %}
+  {% for r in resenas %}{{ tarjeta_resena(r, mostrar_obra=false, completa=true) }}{% else %}<p class="vacio">Nadie ha escrito una reseña todavía.</p>{% endfor %}
 </section>
 {% endblock %}

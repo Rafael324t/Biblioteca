@@ -10,7 +10,8 @@ from flask_login import current_user, login_required
 from sqlalchemy import func
 
 from . import db
-from .models import ESTADOS, NOMBRE_TIPO, TIPOS, EntradaLista, Obra, Resena, Usuario
+from .models import (ESTADOS, NOMBRE_TIPO, TIPOS, EntradaLista, Obra, Resena, RespuestaResena,
+                     Usuario, VotoResena, seguidores)
 from .services import catalogo
 from .services.imagenes import ImagenInvalida, borrar_imagen, guardar_imagen
 from .services.tiendas import enlaces_compra
@@ -30,18 +31,70 @@ def variables_globales():
 # --------------------------------- Inicio ---------------------------------
 @bp.route("/")
 def inicio():
-    # Las 12 reseñas más recientes de toda la comunidad
-    recientes = Resena.query.filter(Resena.texto.isnot(None)) \
-        .order_by(Resena.actualizado_en.desc()).limit(12).all()
+    # ---- Popular en Estante esta semana: las obras con más actividad en 7 días ----
+    hace_7_dias = datetime.utcnow() - timedelta(days=7)
+    populares = _populares(desde=hace_7_dias)
+    if len(populares) < 5:  # poca actividad esta semana: completar con lo más calificado de siempre
+        ids = {o.id for o, *_ in populares}
+        populares += [p for p in _populares() if p[0].id not in ids][:5 - len(populares)]
 
-    # Las 12 obras con más calificaciones, con su promedio.
-    # Equivale a: SELECT obras.*, AVG(puntuacion), COUNT(*) FROM obras JOIN resenas
-    #             GROUP BY obras.id ORDER BY COUNT(*) DESC, AVG(puntuacion) DESC LIMIT 12
-    populares = (db.session.query(Obra, func.avg(Resena.puntuacion), func.count(Resena.id))
-                 .join(Resena).group_by(Obra.id)
-                 .order_by(func.count(Resena.id).desc(), func.avg(Resena.puntuacion).desc())
-                 .limit(12).all())
-    return render_template("inicio.html", recientes=recientes, populares=populares)
+    # ---- Recién calificado: las últimas obras que alguien calificó (sin repetir) ----
+    recien = []
+    for r in Resena.query.order_by(Resena.actualizado_en.desc()).limit(60):
+        if r.obra not in recien:
+            recien.append(r.obra)
+        if len(recien) == 12:
+            break
+
+    # ---- Reseñas populares de la semana (más likes primero) y las de la gente que sigues ----
+    recientes = _resenas_populares(desde=hace_7_dias, cantidad=8)
+    if len(recientes) < 8:  # poca actividad: completar con las más recientes
+        ids = {r.id for r in recientes}
+        recientes += [r for r in Resena.query.filter(Resena.texto.isnot(None))
+                      .order_by(Resena.actualizado_en.desc()).limit(16) if r.id not in ids][:8 - len(recientes)]
+    de_seguidos = []
+    if current_user.is_authenticated:
+        ids = [u.id for u in current_user.siguiendo]
+        if ids:
+            de_seguidos = (Resena.query.filter(Resena.usuario_id.in_(ids), Resena.texto.isnot(None))
+                           .order_by(Resena.actualizado_en.desc()).limit(6).all())
+
+    # ---- Tendencias de las APIs (guardadas en memoria unas horas) ----
+    filas_tendencias = [("Películas en tendencia", "pelicula", catalogo.tendencias("pelicula")),
+                        ("Mangas en tendencia", "manga", catalogo.tendencias("manga")),
+                        ("Libros en tendencia", "libro", catalogo.tendencias("libro"))]
+
+    return render_template("inicio.html", populares=populares[:5], recien=recien, recientes=recientes,
+                           de_seguidos=de_seguidos, filas_tendencias=[f for f in filas_tendencias if f[2]])
+
+
+def _resenas_populares(desde, cantidad):
+    """Reseñas con texto escritas desde esa fecha, ordenadas por cantidad de likes."""
+    likes = func.coalesce(func.sum(db.case((VotoResena.valor == 1, 1), else_=0)), 0)
+    return (Resena.query.outerjoin(VotoResena, VotoResena.resena_id == Resena.id)
+            .filter(Resena.texto.isnot(None), Resena.actualizado_en >= desde)
+            .group_by(Resena.id).order_by(likes.desc(), Resena.actualizado_en.desc()).limit(cantidad).all())
+
+
+def _populares(desde=None, cantidad=5):
+    """Obras con más calificaciones (desde una fecha, o de siempre), con sus números:
+    [(obra, promedio, calificaciones, completados, reseñas con texto), ...]"""
+    consulta = db.session.query(Obra, func.avg(Resena.puntuacion), func.count(Resena.id)).join(Resena)
+    if desde:
+        consulta = consulta.filter(Resena.actualizado_en >= desde)
+    filas = (consulta.group_by(Obra.id)
+             .order_by(func.count(Resena.id).desc(), func.avg(Resena.puntuacion).desc()).limit(cantidad).all())
+    if not filas:
+        return []
+    ids = [o.id for o, *_ in filas]
+    completados = dict(db.session.query(EntradaLista.obra_id, func.count())
+                       .filter(EntradaLista.obra_id.in_(ids), EntradaLista.estado == "completado")
+                       .group_by(EntradaLista.obra_id).all())
+    con_texto = dict(db.session.query(Resena.obra_id, func.count())
+                     .filter(Resena.obra_id.in_(ids), Resena.texto.isnot(None)).group_by(Resena.obra_id).all())
+    # El promedio de la semana no sirve para mostrar: se usa el de siempre
+    return [(o, o.estadisticas()[0], o.estadisticas()[1], completados.get(o.id, 0), con_texto.get(o.id, 0))
+            for o, _prom, _n in filas]
 
 
 # -------------------------------- Búsqueda --------------------------------
@@ -61,7 +114,14 @@ def buscar():
             resultados = catalogo.buscar(tipo, q)
         except catalogo.ErrorCatalogo as exc:
             error = str(exc)
-    return render_template("buscar.html", q=q, tipo=tipo, resultados=resultados, error=error)
+        return render_template("buscar.html", q=q, tipo=tipo, resultados=resultados, error=error)
+
+    # Sin texto de búsqueda: página Explorar de ese tipo (lo mejor de Estante + listas de las APIs)
+    mejores = (db.session.query(Obra).join(Resena).filter(Obra.tipo == tipo)
+               .group_by(Obra.id).having(func.count(Resena.id) >= 1)
+               .order_by(func.avg(Resena.puntuacion).desc(), func.count(Resena.id).desc()).limit(20).all())
+    return render_template("buscar.html", q=q, tipo=tipo, resultados=[], error=None,
+                           mejores_estante=mejores, filas=catalogo.explorar(tipo))
 
 
 def _obtener_o_actualizar(tipo, fuente, id_externo):
@@ -110,7 +170,10 @@ FUENTES_CON_CREDITOS = ("tmdb", "jikan", "kitsu")
 def _completar_creditos(obra):
     """Las obras guardadas antes de que existiera la columna "creditos" no la tienen.
     Se piden otra vez a la API para poder mostrar autores y reparto como enlaces."""
-    if obra.creditos is not None or obra.fuente not in FUENTES_CON_CREDITOS:
+    # También se piden otra vez las películas y mangas de Kitsu guardados antes de que
+    # existiera el banner (fondo_url en None = nunca se revisó; "" = la fuente no tiene)
+    sin_fondo = obra.fondo_url is None and obra.fuente in ("tmdb", "kitsu")
+    if (obra.creditos is not None and not sin_fondo) or obra.fuente not in FUENTES_CON_CREDITOS:
         return
     try:
         datos = catalogo.detalle(obra.tipo, obra.fuente, obra.id_externo)
@@ -137,7 +200,45 @@ def obra(obra_id):
     resenas = [r for r in obra.resenas if r.texto]
     return render_template("obra.html", obra=obra, promedio=promedio, total=total,
                            mi_resena=mi_resena, mi_entrada=mi_entrada, resenas=resenas,
-                           enlaces=enlaces_compra(obra))
+                           enlaces=enlaces_compra(obra), distribucion=_distribucion(obra),
+                           amigos=_amigos_con_la_obra(obra))
+
+
+# Valores posibles de una calificación, de media en media estrella
+VALORES_ESTRELLAS = [x / 2 for x in range(1, 11)]  # 0.5, 1.0, ... 5.0
+
+
+def _distribucion(obra):
+    """Para la gráfica: cuántas calificaciones tiene cada valor y cómo se escribe,
+    ej. [(0.5, 0, "½"), (1.0, 2, "1"), (1.5, 0, "1½"), ..., (5.0, 7, "5")]."""
+    filas = db.session.query(Resena.puntuacion, func.count()).filter(Resena.obra_id == obra.id) \
+        .group_by(Resena.puntuacion).all()
+    conteo = {float(p): n for p, n in filas}
+    def escribir(v):
+        enteras = int(v)
+        return (str(enteras) if enteras else "") + ("½" if v % 1 else "")
+    return [(v, conteo.get(v, 0), escribir(v)) for v in VALORES_ESTRELLAS]
+
+
+# Orden en que se muestran los amigos: primero los que ya la terminaron
+_ORDEN_ESTADO = {"completado": 0, "leyendo": 1, "por_leer": 2, None: 3}
+
+
+def _amigos_con_la_obra(obra):
+    """Amigos del usuario (seguimiento mutuo) que tienen esta obra en una lista o la
+    calificaron. Devuelve [(amigo, estado, puntuacion), ...]."""
+    if not current_user.is_authenticated:
+        return []
+    amigos = current_user.amigos.all()
+    if not amigos:
+        return []
+    ids = [a.id for a in amigos]
+    estados = dict(db.session.query(EntradaLista.usuario_id, EntradaLista.estado)
+                   .filter(EntradaLista.obra_id == obra.id, EntradaLista.usuario_id.in_(ids)).all())
+    notas = dict(db.session.query(Resena.usuario_id, Resena.puntuacion)
+                 .filter(Resena.obra_id == obra.id, Resena.usuario_id.in_(ids)).all())
+    lista = [(a, estados.get(a.id), notas.get(a.id)) for a in amigos if a.id in estados or a.id in notas]
+    return sorted(lista, key=lambda x: (_ORDEN_ESTADO.get(x[1], 3), x[0].nombre_publico.lower()))
 
 
 # ------------------------- Calificaciones y reseñas -------------------------
@@ -228,9 +329,88 @@ def borrar_resena(obra_id):
     Solo busca reseñas del usuario actual: nadie puede borrar la de otro."""
     resena = Resena.query.filter_by(usuario_id=current_user.id, obra_id=obra_id).first_or_404()
     resena.texto = None
+    resena.votos.clear()       # sin texto ya no hay reseña que votar ni responder
+    resena.respuestas.clear()
     db.session.commit()
     flash("Reseña eliminada. Tu calificación se mantiene.", "ok")
     return redirect(url_for("main.obra", obra_id=obra_id))
+
+
+# ---------------------- Likes, dislikes y respuestas ----------------------
+def _volver(predeterminado):
+    """Regresa a la página desde donde se envió el formulario (campo oculto "volver").
+    Solo acepta rutas internas ("/algo"), nunca otro sitio ("//otro.com", "https://...")."""
+    destino = request.form.get("volver", "")
+    if destino.startswith("/") and not destino.startswith("//") and "\\" not in destino:
+        return redirect(destino)
+    return redirect(predeterminado)
+
+
+@bp.route("/resena/<int:resena_id>/votar", methods=["POST"])
+@login_required
+def votar_resena(resena_id):
+    """Like (1) o dislike (-1). Votar lo mismo otra vez quita el voto."""
+    resena = db.get_or_404(Resena, resena_id)
+    destino = url_for("main.obra", obra_id=resena.obra_id) + f"#resena-{resena.id}"
+    try:
+        valor = int(request.form.get("valor", ""))
+    except ValueError:
+        valor = 0
+    if valor not in (1, -1) or not resena.texto:
+        return _volver(destino)
+    if resena.usuario_id == current_user.id:
+        flash("No puedes votar tu propia reseña.", "error")
+        return _volver(destino)
+
+    voto = VotoResena.query.filter_by(usuario_id=current_user.id, resena_id=resena.id).first()
+    if voto is None:
+        db.session.add(VotoResena(usuario_id=current_user.id, resena_id=resena.id, valor=valor))
+    elif voto.valor == valor:
+        db.session.delete(voto)   # segundo clic en el mismo botón = quitar el voto
+    else:
+        voto.valor = valor        # cambió de like a dislike o al revés
+    db.session.commit()
+    return _volver(destino)
+
+
+@bp.route("/resena/<int:resena_id>/responder", methods=["POST"])
+@login_required
+def responder_resena(resena_id):
+    resena = db.get_or_404(Resena, resena_id)
+    texto = request.form.get("texto", "").strip()[:1000]  # máximo 1000 caracteres
+    if texto and resena.texto:
+        db.session.add(RespuestaResena(resena_id=resena.id, usuario_id=current_user.id, texto=texto))
+        db.session.commit()
+    return redirect(url_for("main.obra", obra_id=resena.obra_id) + f"#resena-{resena.id}")
+
+
+@bp.route("/respuesta/<int:respuesta_id>/borrar", methods=["POST"])
+@login_required
+def borrar_respuesta(respuesta_id):
+    """La borra quien la escribió, el dueño de la reseña o un admin."""
+    r = db.get_or_404(RespuestaResena, respuesta_id)
+    if current_user.id not in (r.usuario_id, r.resena.usuario_id) and not current_user.es_admin:
+        abort(403)
+    obra_id, resena_id = r.resena.obra_id, r.resena_id
+    db.session.delete(r)
+    db.session.commit()
+    flash("Respuesta eliminada.", "ok")
+    return redirect(url_for("main.obra", obra_id=obra_id) + f"#resena-{resena_id}")
+
+
+@bp.route("/resena/<int:resena_id>/moderar", methods=["POST"])
+@login_required
+def moderar_resena(resena_id):
+    """Solo admins: borra el texto de una reseña ajena (las estrellas se quedan)."""
+    if not current_user.es_admin:
+        abort(403)
+    resena = db.get_or_404(Resena, resena_id)
+    resena.texto = None
+    resena.votos.clear()
+    resena.respuestas.clear()
+    db.session.commit()
+    flash("Reseña eliminada por moderación.", "ok")
+    return _volver(url_for("main.obra", obra_id=resena.obra_id))
 
 
 # --------------------------------- Listas ---------------------------------
@@ -317,7 +497,11 @@ def perfil(nombre):
     total_calificaciones = Resena.query.filter_by(usuario_id=usuario.id).count()
 
     datos = dict(usuario=usuario, pestana=pestana, completados=completados,
-                 total_resenas=total_resenas, total_calificaciones=total_calificaciones)
+                 total_resenas=total_resenas, total_calificaciones=total_calificaciones,
+                 total_seguidores=usuario.seguidores.count(), total_siguiendo=usuario.siguiendo.count(),
+                 lo_sigo=current_user.is_authenticated and current_user.sigue_a(usuario),
+                 me_sigue=current_user.is_authenticated and usuario.sigue_a(current_user),
+                 total_amigos=usuario.amigos.count())
 
     if pestana == "resenas":
         datos["resenas"] = con_texto.order_by(Resena.actualizado_en.desc()).all()
@@ -353,6 +537,35 @@ def perfil(nombre):
                                   .filter(Resena.usuario_id == usuario.id).all())
 
     return render_template("perfil.html", **datos)
+
+
+@bp.route("/u/<nombre>/seguir", methods=["POST"])
+@login_required
+def seguir(nombre):
+    """Botón Seguir / Dejar de seguir del perfil (alterna)."""
+    usuario = Usuario.query.filter_by(nombre=nombre).first_or_404()
+    if usuario.id == current_user.id:
+        flash("No puedes seguirte a ti mismo.", "error")
+    elif current_user.sigue_a(usuario):
+        current_user.dejar_de_seguir(usuario)
+        db.session.commit()
+    else:
+        current_user.seguir(usuario)
+        db.session.commit()
+    return redirect(url_for("main.perfil", nombre=usuario.nombre))
+
+
+@bp.route("/u/<nombre>/<any(seguidores, siguiendo, amigos):modo>")
+def lista_seguidores(nombre, modo):
+    """Lista de quienes siguen a este usuario, o de a quienes sigue él."""
+    usuario = Usuario.query.filter_by(nombre=nombre).first_or_404()
+    if modo == "amigos":  # amigos = se siguen mutuamente
+        personas = usuario.amigos.order_by(Usuario.nombre).limit(200).all()
+    else:
+        consulta = usuario.siguiendo if modo == "siguiendo" else usuario.seguidores
+        # Los más recientes primero (por la fecha en que empezó a seguir)
+        personas = consulta.order_by(seguidores.c.creado_en.desc()).limit(200).all()
+    return render_template("seguidores.html", usuario=usuario, modo=modo, personas=personas)
 
 
 @bp.route("/perfil/editar", methods=["GET", "POST"])

@@ -30,6 +30,11 @@ class Config:
     # renueva cada 280 s (los servidores MySQL cierran las conexiones inactivas a los 5 min)
     SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True, "pool_recycle": 280}
 
+    # ---------------- Administradores ----------------
+    # Nombres de usuario con corona de admin, separados por comas. Se puede cambiar
+    # en el .env con ADMINS=nombre1,nombre2 (sin el @).
+    ADMINS = {n.strip().lower() for n in os.getenv("ADMINS", "shuckle999").split(",") if n.strip()}
+
     # ---------------- Cookies ----------------
     # En el sitio publicado (con https) las cookies de sesión solo viajan cifradas.
     # Pon COOKIES_SEGURAS=1 en el .env del servidor; en tu computadora (http) déjalo vacío.

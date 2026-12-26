@@ -3,7 +3,7 @@
    Resultados de la búsqueda de usuarios (por nombre de usuario o nombre visible).
    ===================================================================== #}
 {% extends "base.html" %}
-{% from "_macros.html" import avatar %}
+{% from "_macros.html" import avatar, nombre_usuario %}
 {% block titulo %}Buscar usuarios{% endblock %}
 {% block contenido %}
 <form class="buscar-usuarios" action="{{ url_for('main.buscar_usuarios') }}">
@@ -17,7 +17,7 @@
   <a class="fila-usuario" href="{{ url_for('main.perfil', nombre=u.nombre) }}">
     {{ avatar(u, 'lg') }}
     <div>
-      <strong>{{ u.nombre_publico }}</strong> <span class="usuario">@{{ u.nombre }}</span>
+      <strong>{{ nombre_usuario(u) }}</strong> <span class="usuario">@{{ u.nombre }}</span>
       {% if u.bio %}<p>{{ u.bio }}</p>{% endif %}
       <small>{{ totales.get(u.id, 0) }} obras completadas</small>
     </div>

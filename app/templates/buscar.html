@@ -1,10 +1,12 @@
 {# =====================================================================
    app/templates/buscar.html
-   Resultados de búsqueda por tipo (libros, cómics, mangas, películas).
+   Resultados de búsqueda por tipo (libros, cómics, mangas, películas). Sin texto
+   de búsqueda funciona como página "Explorar": lo mejor calificado en Estante y
+   filas de tendencias y listas que vienen de las APIs.
    ===================================================================== #}
 {% extends "base.html" %}
-{% from "_macros.html" import portada %}
-{% block titulo %}Buscar {{ NOMBRE_TIPO[tipo]|lower }}{% endblock %}
+{% from "_macros.html" import portada, carrusel %}
+{% block titulo %}{{ ('Buscar ' ~ NOMBRE_TIPO[tipo]|lower) if q else ('Explorar ' ~ NOMBRE_TIPO[tipo]|lower) }}{% endblock %}
 {% block contenido %}
 <div class="pestanas">
   {% for t in TIPOS %}<a class="{{ 'activa' if t == tipo }}" href="{{ url_for('main.buscar', tipo=t, q=q) }}">{{ NOMBRE_TIPO[t] }}</a>{% endfor %}
@@ -24,6 +26,26 @@
     {% endfor %}
   </div>
 {% else %}
-  <p class="vacio">Escribe un título arriba para buscar {{ NOMBRE_TIPO[tipo]|lower }}.</p>
+  {# ---------- Explorar ---------- #}
+  <section class="encabezado-explorar">
+    <h1>Explorar {{ NOMBRE_TIPO[tipo]|lower }}</h1>
+    <form action="{{ url_for('main.buscar') }}" class="buscar-explorar">
+      <input type="hidden" name="tipo" value="{{ tipo }}">
+      <input type="search" name="q" placeholder="Busca {{ 'una película' if tipo == 'pelicula' else ('un ' ~ NOMBRE_TIPO[tipo][:-1]|lower) }} por título" aria-label="Buscar {{ NOMBRE_TIPO[tipo]|lower }}">
+      <button>Buscar</button>
+    </form>
+  </section>
+
+  {% if mejores_estante %}
+  <div class="titulo-seccion"><h2>Mejor calificados en Estante</h2></div>
+  {{ carrusel(mejores_estante, internas=true) }}
+  {% endif %}
+
+  {% for titulo, obras in filas %}
+  <div class="titulo-seccion"><h2>{{ titulo }}</h2></div>
+  {{ carrusel(obras) }}
+  {% else %}
+  {% if not mejores_estante %}<p class="vacio">No pudimos cargar el catálogo en este momento. Prueba buscando un título.</p>{% endif %}
+  {% endfor %}
 {% endif %}
 {% endblock %}

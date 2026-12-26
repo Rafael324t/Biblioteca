@@ -37,7 +37,10 @@ def _get(url, params=None, headers=None):
         r.raise_for_status()  # lanza error si la respuesta es 4xx o 5xx (ej. 429 = demasiadas consultas)
         return r.json()
     except requests.RequestException as exc:
-        current_app.logger.warning("Error consultando %s: %s", url, exc)
+        # El mensaje del error trae la URL completa, con la llave de la API adentro:
+        # se tapa antes de escribirla en el registro (que se ve en el Error log del hosting)
+        mensaje = re.sub(r"((?:api_)?key=)[^&\s]+", r"\1***", str(exc))
+        current_app.logger.warning("Error consultando %s: %s", url, mensaje)
         raise ErrorCatalogo("No se pudo consultar el catálogo en este momento.") from exc
 
 
@@ -262,6 +265,8 @@ def _kitsu_a_obra(item, autores=None):
         "anio": (a.get("startDate") or "")[:4] or None,
         "sinopsis": a.get("synopsis"),
         "portada_url": (a.get("posterImage") or {}).get("large"),
+        # coverImage es la imagen panorámica de Kitsu (no todos los mangas la tienen)
+        "fondo_url": (a.get("coverImage") or {}).get("original") or (a.get("coverImage") or {}).get("large") or "",
         "isbn": None,
         "donde_ver_url": f"https://kitsu.app/manga/{a.get('slug') or item['id']}",
         "info_extra": " · ".join(x for x in [KITSU_SUBTIPO.get(a.get("subtype"), "") if a.get("subtype") != "manga" else ""] + partes if x)[:200] or None,
@@ -304,6 +309,7 @@ def buscar_mangas(q):
 
 TMDB_URL = "https://api.themoviedb.org/3"
 TMDB_IMG = "https://image.tmdb.org/t/p/w500"  # prefijo de las imágenes (w500 = 500 px de ancho)
+TMDB_FONDO = "https://image.tmdb.org/t/p/w1280"  # imágenes panorámicas para el banner
 
 
 def _tmdb(ruta, params):
@@ -330,6 +336,8 @@ def _tmdb_a_obra(p):
         "anio": (p.get("release_date") or "")[:4] or None,
         "sinopsis": p.get("overview") or None,
         "portada_url": f"{TMDB_IMG}{p['poster_path']}" if p.get("poster_path") else None,
+        # "" (y no None) significa "ya se revisó y no tiene", para no volver a pedirla
+        "fondo_url": f"{TMDB_FONDO}{p['backdrop_path']}" if p.get("backdrop_path") else "",
     }
 
 
@@ -515,6 +523,101 @@ def buscar_persona(tipo, nombre):
 
 # ============================ Punto de entrada único ============================
 # main.py solo llama a estas dos funciones; aquí se decide a qué API ir.
+
+# ===================== Colecciones: tendencias y listas para explorar =====================
+# Listas ya armadas (lo más visto de la semana, lo mejor valorado...) para el inicio y las
+# páginas de Explorar. Se guardan en memoria unas horas para no consultar las APIs en cada
+# visita (y gastar menos CPU del hosting gratis).
+import time  # noqa: E402
+
+_CACHE_COLECCIONES = {}      # {"pelicula:tendencia": (vence, [obras])}
+HORAS_COLECCIONES = 3
+
+
+def _lista_tmdb(ruta, **params):
+    datos = _tmdb(ruta, params)
+    return [_tmdb_a_obra(p) for p in datos.get("results", []) if p.get("poster_path")]
+
+
+def _lista_kitsu(ruta, **params):
+    datos = _get(f"{KITSU_URL}{ruta}", params)
+    return [_kitsu_a_obra(i) for i in datos.get("data", []) if (i["attributes"].get("posterImage") or {}).get("large")]
+
+
+def _lista_ol_tendencia(periodo):
+    datos = _get(f"{OL_URL}/trending/{periodo}.json", {"limit": 24})
+    return [_ol_a_obra(d, "libro") for d in datos.get("works", []) if d.get("cover_i")]
+
+
+def _lista_ol_tema(tema, tipo):
+    """Libros de un tema de Open Library (ej. "science_fiction"). Vienen en otro formato:
+    se pasan al de la búsqueda para reutilizar _ol_a_obra."""
+    datos = _get(f"{OL_URL}/subjects/{tema}.json", {"limit": 24})
+    return [_ol_a_obra({"key": w["key"], "title": w.get("title", "Sin título"), "cover_i": w.get("cover_id"),
+                        "author_name": [a["name"] for a in w.get("authors", [])],
+                        "first_publish_year": w.get("first_publish_year")}, tipo)
+            for w in datos.get("works", []) if w.get("cover_id")]
+
+
+def _lista_busqueda(tipo, q):
+    """Una búsqueda normal convertida en colección (para cómics, que no tienen 'tendencias')."""
+    return [o for o in buscar(tipo, q) if o.get("portada_url")]
+
+
+# clave: (título que se muestra, función que trae las obras)
+COLECCIONES = {
+    "pelicula:tendencia": ("En tendencia esta semana", lambda: _lista_tmdb("/trending/movie/week")),
+    "pelicula:cines": ("En cines", lambda: _lista_tmdb("/movie/now_playing", region=current_app.config["REGION"])),
+    "pelicula:populares": ("Populares", lambda: _lista_tmdb("/movie/popular")),
+    "pelicula:mejores": ("Mejor valoradas de la historia", lambda: _lista_tmdb("/movie/top_rated")),
+    "manga:tendencia": ("En tendencia esta semana", lambda: _lista_kitsu("/trending/manga", limit=20)),
+    "manga:populares": ("Los más populares", lambda: _lista_kitsu("/manga", **{"sort": "popularityRank", "page[limit]": 20})),
+    "manga:mejores": ("Mejor valorados", lambda: _lista_kitsu("/manga", **{"sort": "ratingRank", "page[limit]": 20})),
+    "libro:tendencia": ("En tendencia esta semana", lambda: _lista_ol_tendencia("weekly")),
+    "libro:mes": ("Lo más leído del mes", lambda: _lista_ol_tendencia("monthly")),
+    "libro:anio": ("Lo más leído del año", lambda: _lista_ol_tendencia("yearly")),
+    "libro:ciencia_ficcion": ("Ciencia ficción", lambda: _lista_ol_tema("science_fiction", "libro")),
+    "comic:batman": ("Batman y DC", lambda: _lista_busqueda("comic", "Batman")),
+    "comic:spiderman": ("Spider-Man", lambda: _lista_busqueda("comic", "Spider-Man")),
+    "comic:marvel": ("Marvel", lambda: _lista_busqueda("comic", "Marvel")),
+    "comic:clasicos": ("Clásicos del cómic", lambda: _lista_ol_tema("comic_books_strips_etc", "comic")),
+}
+
+# Qué filas lleva la página Explorar de cada tipo, en orden
+EXPLORAR = {
+    "pelicula": ["pelicula:tendencia", "pelicula:cines", "pelicula:populares", "pelicula:mejores"],
+    "manga": ["manga:tendencia", "manga:populares", "manga:mejores"],
+    "libro": ["libro:tendencia", "libro:mes", "libro:anio", "libro:ciencia_ficcion"],
+    "comic": ["comic:batman", "comic:spiderman", "comic:marvel", "comic:clasicos"],
+}
+
+
+def coleccion(clave, cantidad=20):
+    """Obras de una colección. Si la API falla devuelve [] (la página se ve igual, sin
+    esa fila) y lo vuelve a intentar en 10 minutos."""
+    ahora = time.time()
+    guardado = _CACHE_COLECCIONES.get(clave)
+    if guardado and guardado[0] > ahora:
+        return guardado[1][:cantidad]
+    try:
+        obras = COLECCIONES[clave][1]()
+        vence = ahora + HORAS_COLECCIONES * 3600
+    except (ErrorCatalogo, KeyError, ValueError, TypeError):
+        obras, vence = [], ahora + 600
+    _CACHE_COLECCIONES[clave] = (vence, obras)
+    return obras[:cantidad]
+
+
+def explorar(tipo):
+    """Filas de la página Explorar: [(título, [obras]), ...] sin las que vinieron vacías."""
+    filas = [(COLECCIONES[c][0], coleccion(c)) for c in EXPLORAR.get(tipo, [])]
+    return [f for f in filas if f[1]]
+
+
+def tendencias(tipo, cantidad=16):
+    """Lo más visto de la semana de un tipo (para el inicio)."""
+    return coleccion(f"{tipo}:tendencia", cantidad)
+
 
 def buscar(tipo, q):
     """Busca obras de un tipo. Devuelve una lista de diccionarios."""

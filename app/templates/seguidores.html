@@ -1,0 +1,28 @@
+{# =====================================================================
+   app/templates/seguidores.html
+   Lista de seguidores de un usuario o de las personas a las que sigue.
+   ===================================================================== #}
+{% extends "base.html" %}
+{% from "_macros.html" import avatar, nombre_usuario %}
+{% block titulo %}{{ {'seguidores': 'Seguidores de', 'siguiendo': 'Personas que sigue', 'amigos': 'Amigos de'}[modo] }} @{{ usuario.nombre }}{% endblock %}
+{% block contenido %}
+<p><a href="{{ url_for('main.perfil', nombre=usuario.nombre) }}">← Volver al perfil de {{ usuario.nombre_publico }}</a></p>
+<div class="pestanas">
+  <a class="{{ 'activa' if modo == 'seguidores' }}" href="{{ url_for('main.lista_seguidores', nombre=usuario.nombre, modo='seguidores') }}">Seguidores</a>
+  <a class="{{ 'activa' if modo == 'siguiendo' }}" href="{{ url_for('main.lista_seguidores', nombre=usuario.nombre, modo='siguiendo') }}">Siguiendo</a>
+  <a class="{{ 'activa' if modo == 'amigos' }}" href="{{ url_for('main.lista_seguidores', nombre=usuario.nombre, modo='amigos') }}">Amigos</a>
+</div>
+{% if modo == 'amigos' %}<p class="vacio">Son amigos las personas que se siguen mutuamente.</p>{% endif %}
+
+{% for u in personas %}
+<a class="fila-usuario" href="{{ url_for('main.perfil', nombre=u.nombre) }}">
+  {{ avatar(u, 'lg') }}
+  <div>
+    <strong>{{ nombre_usuario(u) }}</strong> <span class="usuario">@{{ u.nombre }}</span>
+    {% if u.bio %}<p>{{ u.bio }}</p>{% endif %}
+  </div>
+</a>
+{% else %}
+<p class="vacio">{% if modo == 'seguidores' %}Todavía nadie sigue a {{ usuario.nombre_publico }}.{% elif modo == 'siguiendo' %}{{ usuario.nombre_publico }} todavía no sigue a nadie.{% else %}{{ usuario.nombre_publico }} todavía no tiene amigos en Estante.{% endif %}</p>
+{% endfor %}
+{% endblock %}

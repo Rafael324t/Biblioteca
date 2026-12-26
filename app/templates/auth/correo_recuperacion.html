@@ -1,0 +1,23 @@
+{# =====================================================================
+   app/templates/auth/correo_recuperacion.html
+   Versión HTML del correo para restablecer la contraseña. Los correos no
+   pueden usar style.css: los estilos van escritos dentro de cada etiqueta.
+   ===================================================================== #}
+<!DOCTYPE html>
+<html lang="es">
+<body style="margin:0;padding:24px;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#1f242b;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:8px;">
+    <tr><td style="padding:28px 32px;">
+      <p style="margin:0 0 16px;font-size:22px;font-weight:bold;">Estante</p>
+      <p style="margin:0 0 12px;">Hola {{ nombre }},</p>
+      <p style="margin:0 0 20px;">Recibimos una solicitud para cambiar la contraseña de tu cuenta de Estante (@{{ usuario.nombre }}).</p>
+      <p style="margin:0 0 20px;">
+        <a href="{{ enlace }}" style="display:inline-block;background:#3fb68b;color:#0b1a14;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:6px;">Crear una contraseña nueva</a>
+      </p>
+      <p style="margin:0 0 12px;font-size:14px;color:#555;">El enlace vence en 1 hora y solo sirve una vez. Si el botón no funciona, copia esta dirección en tu navegador:</p>
+      <p style="margin:0 0 20px;font-size:13px;word-break:break-all;"><a href="{{ enlace }}" style="color:#2a7f60;">{{ enlace }}</a></p>
+      <p style="margin:0;font-size:14px;color:#555;">Si no fuiste tú, ignora este correo: tu contraseña actual sigue funcionando.</p>
+    </td></tr>
+  </table>
+</body>
+</html>
