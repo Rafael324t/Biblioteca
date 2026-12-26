@@ -310,8 +310,8 @@ button.voto:hover { border-color: var(--acento); color: var(--texto); }
 .titulo-seccion a { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--suave); }
 
 /* Populares: 5 portadas grandes */
-.populares { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1rem; }
-.tarjeta-popular { display: flex; flex-direction: column; gap: .4rem; color: var(--texto); }
+.populares { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1rem; }
+.tarjeta-popular { display: flex; flex-direction: column; gap: .4rem; color: var(--texto); min-width: 0; }
 .tarjeta-popular .portada { border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.4); transition: transform .15s, outline-color .15s; outline: 2px solid transparent; }
 .tarjeta-popular:hover { text-decoration: none; }
 .tarjeta-popular:hover .portada { outline-color: var(--acento); transform: translateY(-2px); }
@@ -341,7 +341,7 @@ button.voto:hover { border-color: var(--acento); color: var(--texto); }
 .flecha[hidden] { display: none; }
 
 /* Recién calificado: tira de portadas pequeñas */
-.recien { display: grid; grid-template-columns: repeat(12, 1fr); gap: .5rem; }
+.recien { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: .5rem; }
 .recien .mini { width: 100%; border-radius: 4px; transition: outline-color .15s; outline: 2px solid transparent; }
 .recien a:hover .mini { outline-color: var(--acento); }
 
@@ -349,17 +349,17 @@ button.voto:hover { border-color: var(--acento); color: var(--texto); }
 .columnas-inicio { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 2rem; }
 
 @media (max-width: 900px) {
-  .populares { grid-template-columns: repeat(3, 1fr); }
+  .populares { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .populares a:nth-child(n+4) { display: none; }
-  .recien { grid-template-columns: repeat(6, 1fr); }
+  .recien { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .columnas-inicio { grid-template-columns: 1fr; }
   .flecha { display: none; }
 }
 @media (max-width: 520px) {
-  .populares { grid-template-columns: repeat(2, 1fr); }
+  .populares { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .populares a:nth-child(3) { display: none; }
   .fila-portadas { grid-auto-columns: 108px; }
-  .recien { grid-template-columns: repeat(4, 1fr); }
+  .recien { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 /* El banner usa 100vw, que incluye la barra de desplazamiento: esto evita el scroll horizontal */
